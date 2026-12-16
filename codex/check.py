@@ -8,7 +8,7 @@
 - さらに超えると「Exceeded skills context budget. All skill descriptions were removed」などの文が入る
 切られたかは、一覧の説明文を SKILL.md の description と比べて決める。形が変わると何も出さなくなる。
 """
-import json, os, re, sys, tempfile
+import json, os, re, subprocess, sys, tempfile
 
 MARKS = ('Exceeded skills context budget', 'omitted from the model-visible skills list because the skills context budget')
 
@@ -23,6 +23,9 @@ def skills_section(path):
             except ValueError:
                 continue
             p = d.get('payload') or {}
+            # 一覧は developer メッセージにだけ入る。利用者やアシスタントが同じ節を貼った文は読まない
+            if p.get('role') != 'developer':
+                continue
             for c in p.get('content') or []:
                 t = c.get('text') or ''
                 if '### Available skills' in t:
@@ -40,25 +43,61 @@ def frontmatter_description(path):
         return None
     lines = m.group(1).split('\n')
     for i, l in enumerate(lines):
-        if l.startswith('description:'):
-            v = l[len('description:'):].strip()
-            if v in ('|', '>', '|-', '>-', ''):
-                v = ' '.join(x.strip() for x in lines[i + 1:] if x.startswith((' ', '\t')))
-            return v.strip().strip('"\'')
+        if not l.startswith('description:'):
+            continue
+        v = l[len('description:'):].strip()
+        if v == '' or re.fullmatch(r'[|>][+-]?\d*', v):
+            # 複数行の値は、字下げした行が続く間だけ。字下げの無い行（次のキー）で止める
+            block = []
+            for x in lines[i + 1:]:
+                if x.strip() and not x.startswith((' ', '\t')):
+                    break
+                block.append(x.strip())
+            return ' '.join(x for x in block if x)
+        if v[:1] == '"' and v.endswith('"') and len(v) > 1:
+            try:
+                return json.loads(v)
+            except ValueError:
+                return v[1:-1]
+        if v[:1] == "'" and v.endswith("'") and len(v) > 1:
+            return v[1:-1].replace("''", "'")
+        # 引用符の無い値は、「 #」から後ろが YAML のコメント
+        return re.sub(r'\s+#.*$', '', v)
     return None
 
 def find_cut(section):
     roots = dict(re.findall(r'^- `(r\d+)` = `([^`]+)`', section, re.M))
     cut = []
-    for name, desc, short in re.findall(r'^- (.+?): (.*) \(file: (r\d+/[^)]+)\)$', section, re.M):
+    # 説明文は空のこともある（「- 名前: (file: …)」）。空も「切られた」の一種として比べる
+    for name, desc, short in re.findall(r'^- (.+?):(?: (.*))? \(file: (r\d+/[^)]+)\)$', section, re.M):
         alias, _, rest = short.partition('/')
-        full = frontmatter_description(os.path.join(roots.get(alias, ''), rest))
+        if alias not in roots:
+            continue
+        full = frontmatter_description(os.path.join(roots[alias], rest))
         if full is None:
             continue
         norm = lambda s: re.sub(r'\s+', ' ', s).strip()
+        desc = desc or ''
         if len(norm(desc)) < len(norm(full)) and norm(full).startswith(norm(desc)):
             cut.append(name)
     return cut
+
+def lang_code():
+    # Codex には言語の設定が無いので、LC_ALL と LC_MESSAGES を先に見て、無ければ macOS の言語の設定を見る。
+    # macOS のシェルは LANG=en_US でも、画面の言語は日本語のことがある（この Mac がそうだった）
+    for k in ('LC_ALL', 'LC_MESSAGES'):
+        v = os.environ.get(k) or ''
+        if v and not re.match(r'^(C|POSIX)([._@]|$)', v):
+            return v
+    if sys.platform == 'darwin':
+        try:
+            out = subprocess.run(['defaults', 'read', '-g', 'AppleLanguages'], capture_output=True, text=True, timeout=2).stdout
+            m = re.search(r'"?([a-z]{2})', out)
+            if m:
+                return m.group(1)
+        except (OSError, subprocess.SubprocessError):
+            pass
+    return os.environ.get('LANG') or ''
 
 def main():
     try:
@@ -78,8 +117,7 @@ def main():
     if not cut and not any(m in section for m in MARKS):
         return
     names = ', '.join(cut[:8]) + (f' +{len(cut) - 8}' if len(cut) > 8 else '')
-    lang = os.environ.get('LC_ALL') or os.environ.get('LC_MESSAGES') or os.environ.get('LANG') or ''
-    if lang.startswith('ja'):
+    if lang_code().startswith('ja'):
         msg = ('🚨 (ﾟДﾟ;) スキル一覧が上限を超えて、説明文が省かれています。'
                'あまり使わないスキルやプラグインを外してください。')
     else:
@@ -87,9 +125,13 @@ def main():
                'Remove skills or plugins you rarely use.')
     if names:
         msg += f'\n✂ {names}'
-    if sid:
-        open(marker, 'w').close()
     print(json.dumps({'systemMessage': msg}, ensure_ascii=False))
+    # 同じ会話で 2 回出さないための印。書けなくても警告は出す
+    if sid:
+        try:
+            open(marker, 'w').close()
+        except OSError:
+            pass
 
 if __name__ == '__main__':
     main()

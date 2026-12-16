@@ -1,5 +1,5 @@
 """python3 -I codex/test_check.py で流す。判定の関数を、Codex 0.163.0 の記録をまねた節で確かめる"""
-import importlib.util, os, tempfile, unittest
+import importlib.util, json, os, tempfile, unittest
 
 spec = importlib.util.spec_from_file_location('check', os.path.join(os.path.dirname(__file__), 'check.py'))
 check = importlib.util.module_from_spec(spec); spec.loader.exec_module(check)
@@ -31,6 +31,37 @@ class FindCut(unittest.TestCase):
         with open(os.path.join(self.root, 'b', 'SKILL.md'), 'w') as f:
             f.write(f'---\nname: b\ndescription: >\n  {FULL}\n---\n')
         self.assertEqual(check.find_cut(self.section(FULL, FULL[:20])), ['b'])
+
+    def write_b(self, front):
+        with open(os.path.join(self.root, 'b', 'SKILL.md'), 'w') as f:
+            f.write(f'---\nname: b\n{front}\n---\n')
+
+    def test_block_stops_at_next_key(self):
+        self.write_b(f'description: >\n  {FULL}\nmetadata:\n  short-description: extra')
+        self.assertEqual(check.find_cut(self.section(FULL, FULL)), [])
+
+    def test_comment_is_not_part_of_value(self):
+        self.write_b(f'description: {FULL} # note')
+        self.assertEqual(check.find_cut(self.section(FULL, FULL)), [])
+
+    def test_quoted_value(self):
+        self.write_b(f'description: "{FULL}"')
+        self.assertEqual(check.find_cut(self.section(FULL, FULL)), [])
+
+    def test_empty_description_is_cut(self):
+        text = self.section(FULL, FULL).replace(f'- a: {FULL} (file:', '- a: (file:')
+        self.assertEqual(check.find_cut(text), ['a'])
+
+
+class SkillsSection(unittest.TestCase):
+    def test_reads_developer_message_only(self):
+        path = os.path.join(tempfile.mkdtemp(), 'rollout.jsonl')
+        dev = {'type': 'response_item', 'payload': {'type': 'message', 'role': 'developer', 'content': [{'text': '### Available skills\n- dev'}]}}
+        user = {'type': 'response_item', 'payload': {'type': 'message', 'role': 'user', 'content': [{'text': '### Available skills\n- pasted'}]}}
+        with open(path, 'w') as f:
+            f.write(json.dumps(dev) + '\n' + json.dumps(user) + '\n')
+        self.assertIn('- dev', check.skills_section(path))
+
 
 if __name__ == '__main__':
     unittest.main()
