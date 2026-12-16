@@ -51,6 +51,25 @@ The check depends on the wording and the shape of the listing on 2.1.348. If a l
 - For your own skills, you can also set them to `"name-only"` (listed without a description) or `"off"` in `skillOverrides` in `~/.claude/settings.json`. Plugin skills ignore `skillOverrides` (checked on 2.1.348 with both `"off"` and `"name-only"`): turn the plugin off in `/plugin` instead.
 - Or raise `skillListingBudgetFraction` (for example `0.02`). A larger budget costs more tokens every turn.
 
+## Codex
+
+Codex has a skills budget too. On Codex 0.163.0 the skills section of the prompt stays around 39,000 characters, and every description gets an even share of it: about 147 characters with 162 skills, 42 with 362, 12 with 562. Descriptions are cut with no mark, and nothing shows on screen (checked in the interactive UI and in `codex exec`).
+
+`codex/check.py` is a Stop hook for Codex. It reads the session's transcript, compares each listed description with the `description` in its `SKILL.md`, and shows a message once per session when any were cut, with the names of the cut skills.
+
+```sh
+mkdir -p ~/.codex/hooks
+curl -fsSL https://raw.githubusercontent.com/kumability/skill-budget-alarm/main/codex/check.py -o ~/.codex/hooks/skill-budget-alarm.py
+```
+
+Then add it to `Stop` in `~/.codex/hooks.json`:
+
+```json
+{ "type": "command", "command": "python3 -I ~/.codex/hooks/skill-budget-alarm.py", "timeout": 10 }
+```
+
+Codex runs a new hook only after you trust it: choose "Review hooks" when Codex asks at startup. Codex has no `skillOverrides`; turn off plugins you rarely use, or remove skills from `~/.agents/skills` and `~/.codex/skills`.
+
 ## License
 
 MIT
