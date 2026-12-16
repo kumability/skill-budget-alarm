@@ -1,5 +1,13 @@
 {
   "name": "skill-budget-alarm",
-  "owner": { "name": "kumability" },
-  "plugins": [{ "name": "skill-budget-alarm", "source": "./" }]
+  "owner": {
+    "name": "kumability"
+  },
+  "plugins": [
+    {
+      "name": "skill-budget-alarm",
+      "source": "./"
+    }
+  ],
+  "description": "An animated alarm above the prompt when Claude Code's skill listing goes over budget"
 }
