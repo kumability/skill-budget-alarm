@@ -1,8 +1,10 @@
 {
   "name": "skill-budget-alarm",
   "version": "0.1.0",
-  "description": "Shows an animated alarm above the prompt when Claude Code's skill listing goes over budget and skill descriptions get shortened",
-  "author": { "name": "kumability" },
+  "description": "Shows an animated alarm above the prompt when Claude Code's skill listing goes over budget and skill descriptions get cut or dropped",
+  "author": {
+    "name": "kumability"
+  },
   "license": "MIT",
   "types": "./types/index.d.ts"
 }
