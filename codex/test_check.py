@@ -69,5 +69,31 @@ class SkillsSection(unittest.TestCase):
         self.assertIn('- dev', check.skills_section(path))
 
 
+class LoggedCut(unittest.TestCase):
+    def setUp(self):
+        self.home = tempfile.mkdtemp()
+        os.environ['CODEX_HOME'] = self.home
+        import sqlite3
+        con = sqlite3.connect(os.path.join(self.home, 'logs_2.sqlite'))
+        con.execute('create table logs (ts integer, ts_nanos integer, thread_id text, feedback_log_body text)')
+        con.execute("insert into logs values (1, 0, 't1', 'x: truncated skill metadata to fit skills context budget budget_limit=5440 total_skills=161 included_skills=161 omitted_skills=0 truncated_description_chars_per_skill=282 truncated_skill_descriptions=161')")
+        con.execute("insert into logs values (1, 0, 't2', 'something else')")
+        con.commit(); con.close()
+
+    def tearDown(self):
+        os.environ.pop('CODEX_HOME', None)
+
+    def test_reads_count_for_thread(self):
+        self.assertEqual(check.logged_cut('t1'), 161)
+
+    def test_no_record_is_zero(self):
+        self.assertEqual(check.logged_cut('t2'), 0)
+        self.assertEqual(check.logged_cut(''), 0)
+
+    def test_missing_db_is_zero(self):
+        os.environ['CODEX_HOME'] = tempfile.mkdtemp()
+        self.assertEqual(check.logged_cut('t1'), 0)
+
+
 if __name__ == '__main__':
     unittest.main()

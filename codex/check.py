@@ -8,12 +8,14 @@
 - さらに超えると「Exceeded skills context budget. All skill descriptions were removed」などの文が入る
 切られたかは、一覧の説明文を SKILL.md の description と比べて決める。形が変わると何も出さなくなる。
 """
-import json, os, re, subprocess, sys, tempfile
+import glob, json, os, re, sqlite3, subprocess, sys, tempfile
 
 MARKS = ('Exceeded skills context budget', 'omitted from the model-visible skills list because the skills context budget')
 
 def skills_section(path):
     last = None
+    if path is None:
+        return None
     with open(path, encoding='utf-8', errors='ignore') as f:
         for line in f:
             if '### Available skills' not in line:
@@ -90,6 +92,33 @@ def find_cut(section):
             cut.append(name)
     return cut
 
+def logged_cut(thread_id):
+    """Codex のログ（~/.codex/logs_*.sqlite）から、この会話で説明文を切った記録を探す。
+
+    前提（Codex 0.163.0 の CLI と、Desktop の app-server で確かめた）: 上限に合わせて説明文を切ると、logs テーブルに
+    thread_id 付きで「truncated skill metadata to fit skills context budget … truncated_skill_descriptions=N」が残る。
+    Desktop は会話の記録にスキル一覧を入れないことがあるので、こちらで見る。切った数を返し、記録が無ければ 0。
+    """
+    if not thread_id:
+        return 0
+    home = os.environ.get('CODEX_HOME') or os.path.expanduser('~/.codex')
+    for db in sorted(glob.glob(os.path.join(home, 'logs_*.sqlite')), reverse=True):
+        try:
+            con = sqlite3.connect(f'file:{db}?mode=ro', uri=True, timeout=1)
+            row = con.execute(
+                "select feedback_log_body from logs where thread_id = ? and feedback_log_body like ? "
+                "order by ts desc, ts_nanos desc limit 1",
+                (thread_id, '%truncated skill metadata to fit skills context budget%'),
+            ).fetchone()
+            con.close()
+        except sqlite3.Error:
+            continue
+        if row and row[0]:
+            n = re.search(r'truncated_skill_descriptions=(\d+)', row[0])
+            o = re.search(r'omitted_skills=(\d+)', row[0])
+            return (int(n.group(1)) if n else 0) + (int(o.group(1)) if o else 0)
+    return 0
+
 def lang_code():
     # Codex には言語の設定が無いので、LC_ALL と LC_MESSAGES を先に見て、無ければ macOS の言語の設定を見る。
     # macOS のシェルは LANG=en_US でも、画面の言語は日本語のことがある（この Mac がそうだった）
@@ -114,23 +143,26 @@ def main():
         return
     path, sid = e.get('transcript_path'), str(e.get('session_id') or '')
     if not path or not os.path.exists(path):
-        return
+        path = None
     marker = os.path.join(tempfile.gettempdir(), 'codex-skill-budget-warned-' + re.sub(r'[^\w-]', '', sid))
     if sid and os.path.exists(marker):
         return
     section = skills_section(path)
-    if section is None:
-        return
-    cut = find_cut(section)
-    if not cut and not any(m in section for m in MARKS):
+    cut = find_cut(section) if section else []
+    logged = logged_cut(sid)
+    if not cut and not logged and not (section and any(m in section for m in MARKS)):
         return
     names = ', '.join(cut[:8]) + (f' +{len(cut) - 8}' if len(cut) > 8 else '')
+
     if lang_code().startswith('ja'):
         msg = ('🚨 (ﾟДﾟ;) スキル一覧が上限を超えて、説明文が省かれています。'
                'あまり使わないスキルやプラグインを外してください。')
     else:
         msg = ('🚨 (ﾟДﾟ;) The skill listing is over budget, so skill descriptions are being cut. '
                'Remove skills or plugins you rarely use.')
+    if not names and logged:
+        # 会話の記録にスキル一覧が無いとき（Desktop）は、名前がわからないので数だけ出す
+        names = f'{logged} 件' if lang_code().startswith('ja') else f'{logged} skills'
     if names:
         msg += f'\n✂ {names}'
     print(json.dumps({'systemMessage': msg}, ensure_ascii=False))
