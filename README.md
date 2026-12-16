@@ -1,4 +1,4 @@
-# skill-budget-alarm
+# skill-budget-alarm (ﾟДﾟ;)
 
 A Claude Code mod that shows an animated alarm above the prompt when the skill listing goes over its budget and skill descriptions get shortened.
 
