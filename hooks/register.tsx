@@ -82,7 +82,7 @@ const MESSAGES: { en: Messages } & Record<string, Messages | undefined> = {
   ko: {
     title: '스킬 목록 한도 초과!',
     toast: '🚨 스킬 목록이 한도를 넘어 일부 설명이 잘리고 있습니다',
-    body: '스킬 목록이 한도를 넘어 일부 스킬 설명이 잘리고 있습니다. 자주 쓰지 않는 스킬을 skillOverrides에서 "name-only" 또는 "off"로 설정하거나(플러그인 스킬은 /plugin에서 플러그인을 끄기), skillListingBudgetFraction을 올려 주세요.',
+    body: '스킬 목록이 한도를 넘어 일부 스킬 설명이 잘리고 있습니다. 자주 쓰지 않는 스킬을 skillOverrides에서 "name-only" 또는 "off"로 설정하거나(플러그인 스킬은 /plugin에서 플러그인을 끄세요) skillListingBudgetFraction을 올려 주세요.',
     close: '닫기',
   },
   es: {
@@ -100,13 +100,13 @@ const MESSAGES: { en: Messages } & Record<string, Messages | undefined> = {
   de: {
     title: 'Skill-Liste über dem Budget!',
     toast: '🚨 Die Skill-Liste überschreitet ihr Budget, daher werden einige Beschreibungen gekürzt',
-    body: 'Die Skill-Liste überschreitet ihr Budget, daher werden einige Beschreibungen gekürzt. Setze selten genutzte Skills in skillOverrides auf "name-only" oder "off" (bei Plugin-Skills das Plugin in /plugin ausschalten) oder erhöhe skillListingBudgetFraction.',
+    body: 'Die Skill-Liste überschreitet ihr Budget, daher werden einige Beschreibungen gekürzt. Setze selten genutzte Skills in skillOverrides auf "name-only" oder "off" (bei Plugin-Skills schalte das Plugin in /plugin aus) oder erhöhe skillListingBudgetFraction.',
     close: 'Schließen',
   },
   pt: {
     title: 'Lista de skills acima do limite!',
     toast: '🚨 A lista de skills está acima do limite e algumas descrições estão sendo cortadas',
-    body: 'A lista de skills está acima do limite e algumas descrições estão sendo cortadas. Em skillOverrides, defina as skills que você pouco usa como "name-only" ou "off" (para skills de plugins, desative o plugin em /plugin) ou aumente skillListingBudgetFraction.',
+    body: 'A lista de skills está acima do limite e algumas descrições estão sendo cortadas. Em skillOverrides, defina as skills que você usa pouco como "name-only" ou "off" (para skills de plugins, desative o plugin em /plugin) ou aumente skillListingBudgetFraction.',
     close: 'Fechar',
   },
 }
@@ -116,7 +116,7 @@ const MESSAGES: { en: Messages } & Record<string, Messages | undefined> = {
 // 設定が無いときだけ LC_ALL / LC_MESSAGES / LANG のロケールを見る。
 const NAMES: [string, RegExp][] = [
   // 「traditional」だけでは英語の言い回しにも当たるので、中国語と組で見る
-  ['zh-Hant', /traditional\s*chinese|chinese.*(traditional|taiwan|hong\s*kong)|繁體|繁体|繁中|正體|台灣|臺灣|香港|粵語|cantonese/i],
+  ['zh-Hant', /traditional\s*chinese|chinese.*(traditional|taiwan|hong\s*kong)|mandarin.*(taiwan|hong\s*kong)|繁體|繁体|繁中|正體|台灣|臺灣|台湾|香港|粵語|cantonese/i],
   ['ja', /\bjapanese\b|日本語/i],
   ['zh', /\b(chinese|mandarin)\b|中文|汉语|漢語|普通话/i],
   ['ko', /\bkorean\b|한국어/i],
@@ -141,7 +141,8 @@ function pickLang(setting: string | undefined, ...locales: (string | undefined)[
   if (s) return NAMES.find(([, re]) => re.test(s))?.[0] ?? fromLocale(s) ?? 'en'
   for (const l of locales) {
     const v = l?.trim()
-    if (!v || v === 'C' || v === 'POSIX') continue
+    // C と POSIX（C.UTF-8 なども）は「言語を決めていない」の意味なので、次の変数を見る
+    if (!v || /^(C|POSIX)([._@]|$)/.test(v)) continue
     return fromLocale(v) ?? 'en'
   }
   return 'en'
