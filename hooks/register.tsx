@@ -2,9 +2,29 @@ import { atom, read, update } from 'claude-code'
 import type { Hook, Register } from 'claude-code'
 
 // 前提: エンジンはスキル一覧をモデルに渡す前に、type が 'skill_listing' の prompt.attachment を起こす。
-// 上限（skillListingBudgetFraction）を超えて説明文が削られた一覧には、本文に「This list is shortened」が入る。
-// どちらも Claude Code 2.1.347〜2.1.348 で確かめた。文言が変わると、この mod は何も出さなくなる。
+// 上限（skillListingBudgetFraction）を超えた一覧は、2 通りの形になる（Claude Code 2.1.348 で上限を変えて確かめた）。
+// - 少し超えたとき: 一部の説明文の末尾が「…」で切られ、本文に「This list is shortened」が入る
+// - 大きく超えたとき: 説明文が丸ごと外れて「- 名前」だけの行になり、上の文は入らない
+// 名前だけの行は skillOverrides の "name-only" でも出るので、そう設定したスキルは数えない。
+// 文言や形が変わると、この mod は何も出さなくなる。
 const MARK = 'This list is shortened'
+
+type Dollar = Parameters<Hook<'session.start'>>[0]
+
+async function isListingCut($: Dollar, text: string): Promise<boolean> {
+  if (text.includes(MARK)) return true
+  const nameOnly = text
+    .split('\n')
+    .filter(l => /^- \S/.test(l) && !l.includes(': '))
+    .map(l => l.slice(2).trim())
+  if (nameOnly.length === 0) return false
+  const overrides = await $.settings.read({ key: 'skillOverrides' })
+  const set = (overrides ?? {}) as Record<string, unknown>
+  // キーはプラグインの接頭辞（"figma:"）付きでも無しでも書けるので、両方を見る
+  const isChosen = (name: string) =>
+    set[name] === 'name-only' || set[name.slice(name.indexOf(':') + 1)] === 'name-only'
+  return nameOnly.some(name => !isChosen(name))
+}
 
 // 一覧には、セッションの頭やコンパクションのあとに送る「全部の一覧」と、スキルが増えたときの「差分」がある。
 // attachment には見分ける目印が無いので、並ぶスキルの数で見分ける（2.1.348 の記録では、全部は約 80、差分は 1〜2）。
@@ -110,8 +130,6 @@ function pickLang(setting: string | undefined, ...locales: (string | undefined)[
   return 'en'
 }
 
-type Dollar = Parameters<Hook<'session.start'>>[0]
-
 const FACES = ['(ﾟДﾟ;)', '(;ﾟДﾟ)', '(>_<)', '(°□°)', '(ﾟДﾟ;)', '(;ﾟДﾟ)', '(｡•́︿•̀｡)', '(｡•́︿•̀｡)']
 const SIRENS = ['🚨      ', '  🚨    ', '    🚨  ', '      🚨', '    🚨  ', '  🚨    ']
 // 色は名前ではなくテーマのキーにする。明るいテーマでも読めるように、色が付くのは見出しと枠だけ
@@ -169,7 +187,7 @@ export const register: Register = on => {
     if (e.agentId === undefined) {
       const entries = (e.text.match(/^- \S/gm) ?? []).length
       const seen = await read($, fullEntries)
-      const shortened = e.text.includes(MARK)
+      const shortened = await isListingCut($, e.text)
       if (shortened || entries >= seen * FULL_RATIO) {
         await update($, fullEntries, n => Math.max(n, entries))
         const was = await read($, isShortened)
