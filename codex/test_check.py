@@ -15,7 +15,7 @@ class FindCut(unittest.TestCase):
                 f.write(f'---\nname: {n}\ndescription: {FULL}\n---\nbody\n')
 
     def section(self, a, b):
-        return (f'## Skills\n### Skill roots\n- `r0` = `{self.root}`\n### Available skills\n'
+        return (f'## Skills\nEach entry includes a name, description, and a short path.\n### Skill roots\n- `r0` = `{self.root}`\n### Available skills\n'
                 f'- a: {a} (file: r0/a/SKILL.md)\n- b: {b} (file: r0/b/SKILL.md)\n')
 
     def test_full_descriptions_are_not_cut(self):
@@ -51,6 +51,12 @@ class FindCut(unittest.TestCase):
     def test_empty_description_is_cut(self):
         text = self.section(FULL, FULL).replace(f'- a: {FULL} (file:', '- a: (file:')
         self.assertEqual(check.find_cut(text), ['a'])
+
+
+    def test_names_only_listing_is_not_cut(self):
+        text = self.section(FULL, FULL).replace('a name, description, and a short path', 'a name and a short path')
+        text = text.replace(f'- a: {FULL} (file:', '- a: (file:').replace(f'- b: {FULL} (file:', '- b: (file:')
+        self.assertEqual(check.find_cut(text), [])
 
 
 class SkillsSection(unittest.TestCase):

@@ -92,7 +92,7 @@ Once trusted, the message shows under the reply at the end of the first turn of 
 ```
 
 - The message is in Japanese when `LC_ALL` or `LC_MESSAGES` starts with `ja`, or, when neither is set, when macOS's first preferred language (or `LANG` elsewhere) is Japanese. Otherwise it is in English.
-- The hook reads the Codex CLI's transcript. Transcripts from the Codex desktop app (0.174 and 0.178 alphas) had no skills section, so there it shows nothing.
+- The hook reads the Codex CLI's transcript. Transcripts from the Codex desktop app had no skills section (0.174 and 0.178 alphas) or listed names only by design (0.177.4), so there it shows nothing.
 - The check depends on the shape of the listing on Codex 0.163.0. If a later version changes it, the hook stays quiet.
 - To fix the cause, remove skills you rarely use from `~/.agents/skills` (or the project's `.agents/skills`), or uninstall plugins you rarely use with `codex plugin remove`.
 
