@@ -2,6 +2,8 @@
 
 A Claude Code mod that shows an animated alarm above the prompt when the skill listing goes over its budget and some skill descriptions get cut.
 
+For Codex, there is a separate Stop hook; see [Codex](#codex).
+
 ```
 ╭────────────────────────────────────────────────╮
 │ SKILLS OVER BUDGET!   🚨    (ﾟДﾟ;)              │
@@ -53,22 +55,39 @@ The check depends on the wording and the shape of the listing on 2.1.348. If a l
 
 ## Codex
 
-Codex has a skills budget too. On Codex 0.163.0 the skills section of the prompt stays around 39,000 characters, and every description gets an even share of it: about 147 characters with 162 skills, 42 with 362, 12 with 562. Descriptions are cut with no mark, and nothing shows on screen (checked in the interactive UI and in `codex exec`).
+Codex has a skills budget too. On Codex 0.163.0 the skills section of the prompt stays around 39,000 characters, and every description gets an even share of it: about 147 characters with 162 skills, 42 with 362, 12 with 562. Descriptions are cut without any marker. Far over the budget, Codex drops all descriptions and adds a note to the prompt ("Exceeded skills context budget…"). Neither shows on screen (checked in the interactive UI and in `codex exec`).
 
-`codex/check.py` is a Stop hook for Codex. It reads the session's transcript, compares each listed description with the `description` in its `SKILL.md`, and shows a message once per session when any were cut, with the names of the cut skills.
+`codex/check.py` is a Stop hook for Codex, which runs at the end of each turn. It reads the session's transcript and compares each listed description with the `description` in the skill's `SKILL.md`. When any were cut, it shows a message once per session, with the names of the cut skills when it can tell which ones.
 
 ```sh
 mkdir -p ~/.codex/hooks
 curl -fsSL https://raw.githubusercontent.com/kumability/skill-budget-alarm/main/codex/check.py -o ~/.codex/hooks/skill-budget-alarm.py
 ```
 
-Then add it to `Stop` in `~/.codex/hooks.json`:
+Then add it to `~/.codex/hooks.json`. If the file doesn't exist yet, create it with:
 
 ```json
-{ "type": "command", "command": "python3 -I ~/.codex/hooks/skill-budget-alarm.py", "timeout": 10 }
+{
+  "hooks": {
+    "Stop": [
+      { "hooks": [{ "type": "command", "command": "python3 -I ~/.codex/hooks/skill-budget-alarm.py", "timeout": 10 }] }
+    ]
+  }
+}
 ```
 
-Codex runs a new hook only after you trust it: choose "Review hooks" when Codex asks at startup. Codex has no `skillOverrides`; turn off plugins you rarely use, or remove skills from `~/.agents/skills` and `~/.codex/skills`.
+If it already has a `Stop` list, add this entry to the end of it:
+
+```json
+{ "hooks": [{ "type": "command", "command": "python3 -I ~/.codex/hooks/skill-budget-alarm.py", "timeout": 10 }] }
+```
+
+Codex runs a new or changed hook only after you trust it. At the next startup it shows "Hooks need review": choose "Review hooks" and trust this hook, or choose "Trust all and continue".
+
+- The message is in Japanese when `LC_ALL` or `LC_MESSAGES` starts with `ja`, or, when neither is set, when macOS's first preferred language (or `LANG` elsewhere) is Japanese. Otherwise it is in English.
+- The hook reads the Codex CLI's transcript. Transcripts from the Codex desktop app (0.174 and 0.178 alphas) had no skills section, so there it shows nothing.
+- The check depends on the shape of the listing on Codex 0.163.0. If a later version changes it, the hook stays quiet.
+- To fix the cause, remove skills you rarely use from `~/.agents/skills` (or the project's `.agents/skills`), or uninstall plugins you rarely use with `codex plugin remove`.
 
 ## License
 
