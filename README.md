@@ -82,7 +82,14 @@ If it already has a `Stop` list, add this entry to the end of it:
 { "hooks": [{ "type": "command", "command": "python3 -I ~/.codex/hooks/skill-budget-alarm.py", "timeout": 10 }] }
 ```
 
-Codex runs a new or changed hook only after you trust it. At the next startup it shows "Hooks need review": choose "Review hooks" and trust this hook, or choose "Trust all and continue".
+Codex runs a new or changed hook only after you trust it. At the next startup it shows "Hooks need review": choose "Review hooks", select the `Stop` row and press Enter, select the hook whose command is `python3 -I ~/.codex/hooks/skill-budget-alarm.py`, and press `t`. Choosing "Trust all and continue" also works, but it trusts every pending hook.
+
+Once trusted, the message shows under the reply at the end of the first turn of a session (checked on Codex 0.163.0):
+
+```
+↳ Hook · 🚨 (ﾟДﾟ;) The skill listing is over budget, so skill descriptions are being cut. Remove skills or plugins you rarely use.
+    ✂ imagegen, openai-docs, skill-installer, … +149
+```
 
 - The message is in Japanese when `LC_ALL` or `LC_MESSAGES` starts with `ja`, or, when neither is set, when macOS's first preferred language (or `LANG` elsewhere) is Japanese. Otherwise it is in English.
 - The hook reads the Codex CLI's transcript. Transcripts from the Codex desktop app (0.174 and 0.178 alphas) had no skills section, so there it shows nothing.
