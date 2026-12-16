@@ -55,6 +55,16 @@ test('説明文の続きの行が「- 」で始まっても、スキル名でな
   expect(analyzeListing(text, SKILLS, {}).cut).toEqual([])
 })
 
+test('説明文の中にほかのスキル名だけの箇条書きがあっても、名前だけの行と数えない', () => {
+  const text = listing(SKILLS).replace('- skill-0: Does thing.', '- skill-0: Does thing. Works with:\n- skill-3\n- skill-4')
+  expect(analyzeListing(text, SKILLS, {}).cut).toEqual([])
+})
+
+test('名前に空白があるスキルも照らせる', () => {
+  const spaced: SkillInfo[] = [...SKILLS, { name: 'my skill', source: 'userSettings' }]
+  expect(analyzeListing(listing(SKILLS) + '\n- my skill', spaced, {}).cut).toEqual(['my skill'])
+})
+
 test('差分の一覧は全部の一覧とみなさない', () => {
   expect(analyzeListing(listing(SKILLS.slice(0, 2)), SKILLS, {}).isFull).toBe(false)
 })
