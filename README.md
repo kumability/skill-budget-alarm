@@ -5,8 +5,8 @@ A Claude Code mod that shows an animated alarm above the prompt when the skill l
 ```
 ╭──────────────────────────────────────────────╮
 │ SKILLS OVER BUDGET!   🚨    (ﾟДﾟ;)            │
-│ スキル一覧が上限を超えて、説明文が切られています。… │
-│ [閉じる]                                      │
+│ The skill listing is over budget, so skill … │
+│ [Close]                                      │
 ╰──────────────────────────────────────────────╯
 ```
 
@@ -26,7 +26,8 @@ Answer `y` to add the marketplace, then pick a scope.
 
 - At the end of each turn, until it finds one, it reads the session transcript and looks at the last `skill_listing` attachment.
 - If that attachment contains `This list is shortened`, it shows a toast once and a band above the prompt. The siren, the face and the colors change every 0.35 seconds.
-- Press `閉じる` (Close) to hide the band and stop the animation.
+- Press `Close` to hide the band and stop the animation.
+- The message follows Claude Code's `language` setting, then `LC_ALL` / `LC_MESSAGES` / `LANG`. It speaks English, Japanese, Chinese, Korean, Spanish, French, German and Portuguese, and falls back to English.
 
 The check depends on how Claude Code writes the transcript (checked on 2.1.348). If a later version writes it differently, the mod stays quiet.
 
