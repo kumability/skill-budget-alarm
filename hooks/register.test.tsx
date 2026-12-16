@@ -64,6 +64,17 @@ test('スキルを大きく減らしたあとの全部の一覧は、全部の�
   expect(analyzeListing(listing(few), few, {})).toEqual({ isFull: true, cut: [] })
 })
 
+test('同期したスキルは、一覧で接頭辞が付いていても照らせる', () => {
+  const synced: SkillInfo[] = [...SKILLS, { name: 'xlsx', source: 'syncedSkills' }]
+  const text = listing(SKILLS) + '\n- anthropic-skills:xlsx'
+  expect(analyzeListing(text, synced, {}).cut).toEqual(['anthropic-skills:xlsx'])
+  expect(analyzeListing(text, synced, { 'anthropic-skills:xlsx': 'name-only' }).cut).toEqual([])
+})
+
+test('もともと「…」で終わる説明文は、目印の文が無ければ切られたとみなさない', () => {
+  expect(analyzeListing(listing(SKILLS, (_, i) => (i === 0 ? 'cut' : 'full')), SKILLS, {}).cut).toEqual([])
+})
+
 test('目印の文だけあって「…」が見つからなくても、切られた扱いにする', () => {
   expect(analyzeListing(listing(SKILLS, () => 'full', true), SKILLS, {}).cut).toEqual(['?'])
 })
@@ -163,6 +174,15 @@ test('閉じると消え、/clear のあとは次の一覧で判定し直す', a
   await attach($, CUT)
   expect((await band($, 'terminal')).body).toBe(undefined)
   await $.session.end({ reason: 'clear', sessionId: 'test', resume: { id: 'test' } })
+  await attach($, CUT)
+  expect((await band($, 'terminal')).body).toMatch(/上限を超えて/)
+})
+
+test('/resume のあとも次の一覧で判定し直す', async ($, on) => {
+  engine(on)
+  await attach($, CUT)
+  await $.session.end({ reason: 'resume', sessionId: 'test', resume: { id: 'test' } })
+  expect((await band($, 'terminal')).body).toBe(undefined)
   await attach($, CUT)
   expect((await band($, 'terminal')).body).toMatch(/上限を超えて/)
 })
