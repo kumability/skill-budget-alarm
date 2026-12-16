@@ -24,24 +24,31 @@ export type Analysis = { isFull: boolean; cut: string[] }
 export function analyzeListing(text: string, skills: SkillInfo[], overrides: Record<string, unknown>): Analysis {
   const byName = new Map(skills.map(s => [s.name, s]))
   const cut: string[] = []
+  const hasMark = text.includes(MARK)
   let listed = 0
   for (const line of text.split('\n')) {
     const m = /^- ([^\s:]+(?::[^\s:]+)*)(: (.*))?$/.exec(line)
     if (m === null) continue
-    const skill = byName.get(m[1]!)
+    // claude.ai から同期したスキルは、usage では「xlsx」、一覧では「anthropic-skills:xlsx」と、接頭辞の付き方が違うことがある
+    // （2.1.348 で確かめた）。そのままの名前で見つからなければ、最初の「:」より後ろで引き直す。プラグインのスキルは usage でも接頭辞付きなので引き直さない
+    const listedName = m[1]!
+    const bare = byName.get(listedName.slice(listedName.indexOf(':') + 1))
+    const skill = byName.get(listedName) ?? (bare?.source === 'plugin' ? undefined : bare)
     if (skill === undefined) continue
     listed += 1
     const desc = m[3]
     if (desc === undefined) {
-      const isChosen = skill.source !== 'plugin' && overrides[skill.name] === 'name-only'
-      if (!isChosen) cut.push(skill.name)
-    } else if (desc.trimEnd().endsWith('…')) {
-      cut.push(skill.name)
+      const isChosen =
+        skill.source !== 'plugin' && (overrides[listedName] === 'name-only' || overrides[skill.name] === 'name-only')
+      if (!isChosen) cut.push(listedName)
+    } else if (hasMark && desc.trimEnd().endsWith('…')) {
+      // もともと「…」で終わる説明文もあるので、目印の文があるときだけ切られたとみなす
+      cut.push(listedName)
     }
   }
   const isFull = skills.length > 0 && listed >= skills.length * FULL_RATIO
   // 「…」で終わる説明文が見つからなくても、目印の文があれば切られている（名前が拾えないだけ）
-  const isCut = cut.length > 0 || text.includes(MARK)
+  const isCut = cut.length > 0 || hasMark
   return { isFull, cut: isCut && cut.length === 0 ? ['?'] : cut }
 }
 
@@ -169,15 +176,17 @@ async function syncTimer($: Dollar) {
   }
   if (timer !== undefined) return
   // 呼び出しが重なると、古い判断のままタイマーが残ることがあるので、毎回状態を見て、要らなければ自分で止まる
-  timer = $.clock.every(350, () => {
+  // 止めるのは自分自身だけにする。判断の間に別のタイマーが作られていたら、そちらは残す
+  const t: { cancel(): void } = $.clock.every(350, () => {
     void (async () => {
       if (await isAnimating($)) await update($, frame, n => n + 1)
       else {
-        timer?.cancel()
-        timer = undefined
+        t.cancel()
+        if (timer === t) timer = undefined
       }
     })()
   })
+  timer = t
 }
 
 async function detectLang($: Dollar): Promise<string> {
