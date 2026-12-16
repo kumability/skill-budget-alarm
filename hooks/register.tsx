@@ -23,30 +23,40 @@ export type Analysis = { isFull: boolean; cut: string[] }
 // キーは一覧に出る名前そのままで照らす（プラグインの接頭辞を外したキーは、プラグインのスキルに効かないため見ない）。
 export function analyzeListing(text: string, skills: SkillInfo[], overrides: Record<string, unknown>): Analysis {
   const byName = new Map(skills.map(s => [s.name, s]))
-  const cut: string[] = []
   const hasMark = text.includes(MARK)
-  let listed = 0
+  // スキルごとに、自分の行の形を集める。説明文の中にほかのスキル名だけの箇条書きがあっても、
+  // そのスキル自身の説明つきの行があれば、名前だけの行としては扱わない
+  const seen = new Map<string, { listedName: string; skill: SkillInfo; hasDesc: boolean; isCutDesc: boolean }>()
   for (const line of text.split('\n')) {
-    const m = /^- ([^\s:]+(?::[^\s:]+)*)(: (.*))?$/.exec(line)
-    if (m === null) continue
+    if (!line.startsWith('- ')) continue
+    const rest = line.slice(2)
+    // 名前は「: 」の前まで（名前に空白があっても読める）。正規表現で名前の形を決めず、実在するスキル名と照らす
+    const at = rest.indexOf(': ')
+    const listedName = (at < 0 ? rest : rest.slice(0, at)).trim()
+    const desc = at < 0 ? undefined : rest.slice(at + 2)
     // claude.ai から同期したスキルは、usage では「xlsx」、一覧では「anthropic-skills:xlsx」と、接頭辞の付き方が違うことがある
     // （2.1.348 で確かめた）。そのままの名前で見つからなければ、最初の「:」より後ろで引き直す。プラグインのスキルは usage でも接頭辞付きなので引き直さない
-    const listedName = m[1]!
     const bare = byName.get(listedName.slice(listedName.indexOf(':') + 1))
     const skill = byName.get(listedName) ?? (bare?.source === 'plugin' ? undefined : bare)
     if (skill === undefined) continue
-    listed += 1
-    const desc = m[3]
-    if (desc === undefined) {
+    const entry = seen.get(skill.name) ?? { listedName, skill, hasDesc: false, isCutDesc: false }
+    if (desc !== undefined) {
+      entry.hasDesc = true
+      // もともと「…」で終わる説明文もあるので、目印の文があるときだけ切られたとみなす
+      if (hasMark && desc.trimEnd().endsWith('…')) entry.isCutDesc = true
+    }
+    seen.set(skill.name, entry)
+  }
+  const cut: string[] = []
+  for (const { listedName, skill, hasDesc, isCutDesc } of seen.values()) {
+    if (isCutDesc) cut.push(listedName)
+    else if (!hasDesc) {
       const isChosen =
         skill.source !== 'plugin' && (overrides[listedName] === 'name-only' || overrides[skill.name] === 'name-only')
       if (!isChosen) cut.push(listedName)
-    } else if (hasMark && desc.trimEnd().endsWith('…')) {
-      // もともと「…」で終わる説明文もあるので、目印の文があるときだけ切られたとみなす
-      cut.push(listedName)
     }
   }
-  const isFull = skills.length > 0 && listed >= skills.length * FULL_RATIO
+  const isFull = skills.length > 0 && seen.size >= skills.length * FULL_RATIO
   // 「…」で終わる説明文が見つからなくても、目印の文があれば切られている（名前が拾えないだけ）
   const isCut = cut.length > 0 || hasMark
   return { isFull, cut: isCut && cut.length === 0 ? ['?'] : cut }
