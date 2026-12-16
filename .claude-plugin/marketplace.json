@@ -1,0 +1,5 @@
+{
+  "name": "skill-budget-alarm",
+  "owner": { "name": "kumability" },
+  "plugins": [{ "name": "skill-budget-alarm", "source": "./" }]
+}
