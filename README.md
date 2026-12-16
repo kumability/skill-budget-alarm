@@ -7,7 +7,10 @@ A Claude Code mod that shows an animated alarm above the prompt when the skill l
 │ SKILLS OVER BUDGET!   🚨    (ﾟДﾟ;)              │
 │ The skill listing is over budget, so some      │
 │ skill descriptions are being cut. In           │
-│ skillOverrides, set skills you rarely use to … │
+│ skillOverrides, set skills you rarely use to   │
+│ "name-only" or "off" (for plugin skills, turn  │
+│ the plugin off in /plugin), or raise           │
+│ skillListingBudgetFraction.                    │
 │ ✂ figma:figma-shaders, monthly-sales-check, …  │
 │ [Close]                                        │
 ╰────────────────────────────────────────────────╯
@@ -15,7 +18,7 @@ A Claude Code mod that shows an animated alarm above the prompt when the skill l
 
 ## Why
 
-Claude Code sends Claude a list of the available skills with their descriptions. The list has a budget (`skillListingBudgetFraction`, 1% of the context window by default). When the list goes over it, Claude Code shortens the descriptions to fit, and Claude may stop picking those skills. On Claude Code 2.1.348 the only warning goes to the debug log (`Skill listing over budget: … descriptions will be truncated`); nothing shows on screen while you work (checked in interactive mode by forcing a small budget). This mod keeps an alarm above the prompt until you close it or fix the cause.
+Claude Code sends Claude a list of the available skills with their descriptions. The list has a budget (`skillListingBudgetFraction`, 1% of the context window by default). When the list goes over it, Claude Code shortens descriptions, or drops them and lists skills by name only, so Claude has less to go on when choosing a skill. On Claude Code 2.1.348 the only warning goes to the debug log (`Skill listing over budget: … descriptions will be truncated`); nothing shows on screen while you work (checked in interactive mode by forcing a small budget). This mod keeps an alarm above the prompt until you close it or fix the cause.
 
 ## Install
 
@@ -37,14 +40,15 @@ claude plugin install skill-budget-alarm --marketplace kumability/skill-budget-a
 - When a later full listing is no longer cut, the band goes away by itself. `/clear` and `/resume` also hide it, and the next listing decides whether it comes back.
 - Press `Close` to hide the band and stop the animation. It comes back when a listing is cut again after one that was not, or after `/clear` or `/resume` if the listing is still cut.
 - With screen reader mode on, the band does not animate.
-- The text follows Claude Code's `language` setting at the moment the alarm goes off. Without one, it uses the first of `LC_ALL`, `LC_MESSAGES` and `LANG` that is set. It speaks English, Japanese, Chinese (Simplified and Traditional), Korean, Spanish, French, German and Portuguese, and falls back to English.
+- The text follows Claude Code's `language` setting at the moment the alarm goes off. Without one, it uses the first of `LC_ALL`, `LC_MESSAGES` and `LANG` that is set to something other than `C` or `POSIX`. It speaks English, Japanese, Chinese (Simplified and Traditional), Korean, Spanish, French, German and Portuguese, and falls back to English.
 
 The check depends on the wording and the shape of the listing on 2.1.348. If a later version changes them, the mod may stay quiet.
 
 ## Fixing the cause
 
-- Open the Stats tab in `/plugin` (`/skill-doctor` takes you there) to see how often each skill is used and how much context it takes.
-- For your own skills, set them to `"name-only"` (listed without a description) or `"off"` in `skillOverrides` in `~/.claude/settings.json`. Plugin skills ignore `skillOverrides` (checked on 2.1.348 with both `"off"` and `"name-only"`): turn the plugin off in `/plugin` instead.
+- Run `/skill-doctor`: it opens the Stats tab in `/plugin`, which lists each skill's context cost, uses and last use.
+- Run `/skills` and press Space to turn your own skills on or off. Plugin skills show as "locked by plugin" there.
+- For your own skills, you can also set them to `"name-only"` (listed without a description) or `"off"` in `skillOverrides` in `~/.claude/settings.json`. Plugin skills ignore `skillOverrides` (checked on 2.1.348 with both `"off"` and `"name-only"`): turn the plugin off in `/plugin` instead.
 - Or raise `skillListingBudgetFraction` (for example `0.02`). A larger budget costs more tokens every turn.
 
 ## License
