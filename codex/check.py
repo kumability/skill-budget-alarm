@@ -1,16 +1,10 @@
 #!/usr/bin/env python3
-"""Codex の Stop hook: スキル一覧の説明文が上限で切られていたら、画面に警告を出す。
-
-前提（Codex 0.163.0 で確かめた）:
-- 会話の記録（transcript_path の JSONL）の developer メッセージに「## Skills」の節があり、
-  「### Skill roots」に `rN` = 絶対パス、一覧に「- 名前: 説明 (file: rN/…/SKILL.md)」が並ぶ
-- 上限を超えると、説明文は末尾の印なしに十数文字で切られる。画面には何も出ない
-- さらに超えると「Exceeded skills context budget. All skill descriptions were removed」などの文が入る
-切られたかは、一覧の説明文を SKILL.md の description と比べて決める。形が変わると何も出さなくなる。
-"""
+"""説明が消えたときと、短縮されて100文字未満になったときだけ知らせる。"""
 import glob, json, os, re, sqlite3, subprocess, sys, tempfile
 
-MARKS = ('Exceeded skills context budget', 'omitted from the model-visible skills list because the skills context budget')
+MIN_DESCRIPTION_CHARS = 100
+OMITTED_MARK = 'omitted from the model-visible skills list because the skills context budget'
+
 
 def skills_section(path):
     last = None
@@ -68,9 +62,7 @@ def frontmatter_description(path):
     return None
 
 def find_cut(section):
-    # 上限を大きく超えると、一覧は「a name and a short path」の形になり、説明文がすべて外される
-    # （Desktop の 0.177.4 と 0.178 alpha で見た。0.178 の codex に「Exceeded skills context budget. All skill descriptions were removed」の文言がある）。
-    # そのときの空の説明文も、下の比べ方で「切られた」に数える
+    """短縮された説明文だけを、スキル名と残った文字数の組で返す。"""
     roots = dict(re.findall(r'^- `(r\d+)` = `([^`]+)`', section, re.M))
     cut = []
     # 説明文は空のこともある（「- 名前: (file: …)」）。空も「切られた」の一種として比べる
@@ -81,19 +73,19 @@ def find_cut(section):
         full = frontmatter_description(os.path.join(roots[alias], rest))
         if full is None:
             continue
-        norm = lambda s: re.sub(r'\s+', ' ', s).strip()
-        desc = desc or ''
-        if len(norm(desc)) < len(norm(full)) and norm(full).startswith(norm(desc)):
-            cut.append(name)
+        full = ' '.join(full.split())
+        desc = ' '.join((desc or '').split())
+        # 元から「…」で終わる文もあるので、全文と比べてから省略記号を外す。
+        if desc == full:
+            continue
+        if not full.startswith(desc):
+            desc = re.sub(r'(?:\.\.\.|…)$', '', desc).rstrip()
+        if len(desc) < len(full) and full.startswith(desc):
+            cut.append((name, len(desc)))
     return cut
 
-def logged_cut(thread_id):
-    """Codex のログ（~/.codex/logs_*.sqlite）から、この会話で説明文を切った記録を探す。
-
-    前提（Codex 0.163.0 の CLI と、Desktop の app-server で確かめた）: 上限に合わせて説明文を切ると、logs テーブルに
-    thread_id 付きで「truncated skill metadata to fit skills context budget … truncated_skill_descriptions=N」が残る。
-    Desktop は会話の記録にスキル一覧を入れないことがあるので、こちらで見る。切った数を返し、記録が無ければ 0。
-    """
+def logged_omissions(thread_id):
+    # ログの短縮件数だけでは残った文字数が分からないので、一覧から消えた件数だけ使う。
     if not thread_id:
         return 0
     home = os.environ.get('CODEX_HOME') or os.path.expanduser('~/.codex')
@@ -109,9 +101,8 @@ def logged_cut(thread_id):
         except sqlite3.Error:
             continue
         if row and row[0]:
-            n = re.search(r'truncated_skill_descriptions=(\d+)', row[0])
             o = re.search(r'omitted_skills=(\d+)', row[0])
-            return (int(n.group(1)) if n else 0) + (int(o.group(1)) if o else 0)
+            return int(o.group(1)) if o else 0
     return 0
 
 def lang_code():
@@ -131,6 +122,32 @@ def lang_code():
             pass
     return os.environ.get('LANG') or ''
 
+def warning(section, omitted):
+    cut = find_cut(section)
+    missing = [name for name, size in cut if size == 0]
+    short = [name for name, size in cut if 0 < size < MIN_DESCRIPTION_CHARS]
+    all_removed = 'All skill descriptions were removed' in section
+    if not (missing or short or omitted or all_removed or OMITTED_MARK in section):
+        return ''
+    ja = lang_code().startswith('ja')
+    lines = []
+
+    def names(items):
+        return ', '.join(items[:8]) + (f' +{len(items) - 8}' if len(items) > 8 else '')
+
+    if missing:
+        lines.append(('🚨 説明文がありません。' if ja else '🚨 Missing descriptions: ') + names(missing))
+    elif all_removed:
+        lines.append('🚨 すべてのスキルの説明文が省かれました。' if ja else '🚨 All skill descriptions were removed.')
+    if omitted:
+        lines.append(f'🚨 一覧からスキルが{omitted}件省かれました。' if ja else f'🚨 {omitted} skills omitted.')
+    elif OMITTED_MARK in section:
+        lines.append('🚨 一覧から省かれたスキルがあります。' if ja else '🚨 Some skills were omitted.')
+    if short:
+        lines.append(('⚠️ 説明文が100文字未満に短縮されました。' if ja else '⚠️ Descriptions shortened to under 100 characters: ') + names(short))
+    return '\n'.join(lines)
+
+
 def main():
     try:
         e = json.load(sys.stdin)
@@ -143,23 +160,9 @@ def main():
     if sid and os.path.exists(marker):
         return
     section = skills_section(path)
-    cut = find_cut(section) if section else []
-    logged = logged_cut(sid)
-    if not cut and not logged and not (section and any(m in section for m in MARKS)):
+    msg = warning(section or '', logged_omissions(sid))
+    if not msg:
         return
-    names = ', '.join(cut[:8]) + (f' +{len(cut) - 8}' if len(cut) > 8 else '')
-
-    if lang_code().startswith('ja'):
-        msg = ('🚨 (ﾟДﾟ;) スキル一覧が上限を超えて、説明文が省かれています。'
-               'あまり使わないスキルやプラグインを外してください。')
-    else:
-        msg = ('🚨 (ﾟДﾟ;) The skill listing is over budget, so skill descriptions are being cut. '
-               'Remove skills or plugins you rarely use.')
-    if not names and logged:
-        # 会話の記録にスキル一覧が無いとき（Desktop）は、名前がわからないので数だけ出す
-        names = f'{logged} 件' if lang_code().startswith('ja') else f'{logged} skills'
-    if names:
-        msg += f'\n✂ {names}'
     print(json.dumps({'systemMessage': msg}, ensure_ascii=False))
     # 同じ会話で 2 回出さないための印。書けなくても警告は出す
     if sid:
