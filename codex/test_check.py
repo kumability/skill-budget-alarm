@@ -52,11 +52,11 @@ class FindCut(unittest.TestCase):
         text = self.section(FULL, FULL).replace(f'- a: {FULL} (file:', '- a: (file:')
         self.assertEqual(check.find_cut(text), ['a'])
 
-
-    def test_names_only_listing_is_not_cut(self):
+    def test_names_only_listing_is_cut(self):
+        # Desktop で上限を大きく超えると、説明文がすべて外されて名前だけになる
         text = self.section(FULL, FULL).replace('a name, description, and a short path', 'a name and a short path')
         text = text.replace(f'- a: {FULL} (file:', '- a: (file:').replace(f'- b: {FULL} (file:', '- b: (file:')
-        self.assertEqual(check.find_cut(text), [])
+        self.assertEqual(check.find_cut(text), ['a', 'b'])
 
 
 class SkillsSection(unittest.TestCase):

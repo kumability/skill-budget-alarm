@@ -67,15 +67,10 @@ def frontmatter_description(path):
         return re.sub(r'\s+#.*$', '', v)
     return None
 
-def lists_descriptions(section):
-    # 一覧の前の説明に「name, description, and a short path」とあれば、説明文を載せる形（0.163.0 の CLI）。
-    # Codex Desktop 0.177.4 は「a name and a short path」で、上限とは関係なく説明文を載せない。その形の空の説明文は切られたとみなさない
-    intro = section.split('### Available skills', 1)[0]
-    return 'description' in intro
-
 def find_cut(section):
-    if not lists_descriptions(section):
-        return []
+    # 上限を大きく超えると、一覧は「a name and a short path」の形になり、説明文がすべて外される
+    # （Desktop の 0.177.4 と 0.178 alpha で見た。0.178 の codex に「Exceeded skills context budget. All skill descriptions were removed」の文言がある）。
+    # そのときの空の説明文も、下の比べ方で「切られた」に数える
     roots = dict(re.findall(r'^- `(r\d+)` = `([^`]+)`', section, re.M))
     cut = []
     # 説明文は空のこともある（「- 名前: (file: …)」）。空も「切られた」の一種として比べる
