@@ -22,7 +22,7 @@ class FindCut(unittest.TestCase):
         self.assertEqual(check.find_cut(self.section(FULL, FULL)), [])
 
     def test_shortened_descriptions_are_cut(self):
-        self.assertEqual(check.find_cut(self.section(FULL[:12], FULL)), ['a'])
+        self.assertEqual(check.find_cut(self.section(FULL[:12], FULL)), [('a', 12)])
 
     def test_unknown_root_is_skipped(self):
         self.assertEqual(check.find_cut(self.section(FULL[:12], FULL).replace('r0/a', 'r9/a')), [])
@@ -30,7 +30,7 @@ class FindCut(unittest.TestCase):
     def test_block_scalar_description(self):
         with open(os.path.join(self.root, 'b', 'SKILL.md'), 'w') as f:
             f.write(f'---\nname: b\ndescription: >\n  {FULL}\n---\n')
-        self.assertEqual(check.find_cut(self.section(FULL, FULL[:20])), ['b'])
+        self.assertEqual(check.find_cut(self.section(FULL, FULL[:20])), [('b', 20)])
 
     def write_b(self, front):
         with open(os.path.join(self.root, 'b', 'SKILL.md'), 'w') as f:
@@ -50,13 +50,40 @@ class FindCut(unittest.TestCase):
 
     def test_empty_description_is_cut(self):
         text = self.section(FULL, FULL).replace(f'- a: {FULL} (file:', '- a: (file:')
-        self.assertEqual(check.find_cut(text), ['a'])
+        self.assertEqual(check.find_cut(text), [('a', 0)])
 
     def test_names_only_listing_is_cut(self):
         # Desktop で上限を大きく超えると、説明文がすべて外されて名前だけになる
         text = self.section(FULL, FULL).replace('a name, description, and a short path', 'a name and a short path')
         text = text.replace(f'- a: {FULL} (file:', '- a: (file:').replace(f'- b: {FULL} (file:', '- b: (file:')
-        self.assertEqual(check.find_cut(text), ['a', 'b'])
+        self.assertEqual(check.find_cut(text), [('a', 0), ('b', 0)])
+
+
+    def test_threshold_counts_characters_without_ellipsis(self):
+        self.write_b('description: ' + '文' * 400)
+        for size in (1, 99, 100, 349):
+            for suffix in ('', '…', '...'):
+                with self.subTest(size=size, suffix=suffix):
+                    msg = check.warning(self.section(FULL, '文' * size + suffix), 0)
+                    if size < 100:
+                        self.assertTrue(msg.startswith('⚠️'))
+                    else:
+                        self.assertEqual(msg, '')
+
+    def test_mixed_severity(self):
+        msg = check.warning(self.section('', FULL[:20]), 0)
+        urgent, caution = msg.splitlines()
+        self.assertTrue(urgent.startswith('🚨') and urgent.endswith('a'))
+        self.assertTrue(caution.startswith('⚠️') and caution.endswith('b'))
+
+    def test_short_but_complete(self):
+        self.write_b('description: Weather…')
+        self.assertEqual(check.warning(self.section(FULL, 'Weather…'), 0), '')
+
+    def test_explicit_omission_without_names(self):
+        self.assertIn('🚨', check.warning(check.OMITTED_MARK, 0))
+        self.assertIn('🚨', check.warning('All skill descriptions were removed', 0))
+        self.assertEqual(check.warning('Exceeded skills context budget', 0), '')
 
 
 class SkillsSection(unittest.TestCase):
@@ -78,21 +105,26 @@ class LoggedCut(unittest.TestCase):
         con.execute('create table logs (ts integer, ts_nanos integer, thread_id text, feedback_log_body text)')
         con.execute("insert into logs values (1, 0, 't1', 'x: truncated skill metadata to fit skills context budget budget_limit=5440 total_skills=161 included_skills=161 omitted_skills=0 truncated_description_chars_per_skill=282 truncated_skill_descriptions=161')")
         con.execute("insert into logs values (1, 0, 't2', 'something else')")
+        con.execute("insert into logs values (1, 0, 't3', 'truncated skill metadata to fit skills context budget omitted_skills=3 truncated_skill_descriptions=40')")
         con.commit(); con.close()
 
     def tearDown(self):
         os.environ.pop('CODEX_HOME', None)
 
-    def test_reads_count_for_thread(self):
-        self.assertEqual(check.logged_cut('t1'), 161)
+    def test_long_truncations_do_not_trigger_alarm(self):
+        self.assertEqual(check.logged_omissions('t1'), 0)
+
+    def test_counts_only_omitted_skills(self):
+        self.assertEqual(check.logged_omissions('t3'), 3)
+        self.assertIn('🚨', check.warning('', 3))
 
     def test_no_record_is_zero(self):
-        self.assertEqual(check.logged_cut('t2'), 0)
-        self.assertEqual(check.logged_cut(''), 0)
+        self.assertEqual(check.logged_omissions('t2'), 0)
+        self.assertEqual(check.logged_omissions(''), 0)
 
     def test_missing_db_is_zero(self):
         os.environ['CODEX_HOME'] = tempfile.mkdtemp()
-        self.assertEqual(check.logged_cut('t1'), 0)
+        self.assertEqual(check.logged_omissions('t1'), 0)
 
 
 if __name__ == '__main__':

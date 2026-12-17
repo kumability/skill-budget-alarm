@@ -55,9 +55,18 @@ The check depends on the wording and the shape of the listing on 2.1.348. If a l
 
 ## Codex
 
-Codex has a skills budget too. On Codex 0.163.0 the skills section of the prompt stays around 39,000 characters, and every description gets an even share of it: about 147 characters with 162 skills, 42 with 362, 12 with 562. Descriptions are cut without any marker. Far over the budget, Codex drops all descriptions and adds a note to the prompt ("Exceeded skills context budget…"). Neither shows on screen (checked in the interactive UI and in `codex exec`).
+The Stop hook in `codex/check.py` checks the skills list after each turn. It compares each description in the session transcript with the original in `SKILL.md` and sends at most one notification per session.
 
-`codex/check.py` is a Stop hook for Codex, which runs at the end of each turn. It reads the session's transcript and compares each listed description with the `description` in the skill's `SKILL.md`. When any were cut, it shows a message once per session, with the names of the cut skills when it can tell which ones.
+| What Codex shows | Notification |
+| --- | --- |
+| A skill is missing from the list, or its description is gone | 🚨 |
+| A shortened description has 1–99 characters left | ⚠️ |
+| A shortened description has 100 or more characters left | None |
+| A complete description of any length | None |
+
+The hook ignores a trailing truncation marker when counting characters. If the transcript has no skills list, the hook checks `~/.codex/logs_*.sqlite` for omitted skills. A count of shortened descriptions alone cannot tell us how much text remains, so it triggers no alert.
+
+### Install the Codex hook
 
 ```sh
 mkdir -p ~/.codex/hooks
@@ -84,19 +93,13 @@ If it already has a `Stop` list, add this entry to the end of it:
 
 Codex runs a new or changed hook only after you trust it. At the next startup it shows "Hooks need review": choose "Review hooks", select the `Stop` row and press Enter, select the hook whose command is `python3 -I ~/.codex/hooks/skill-budget-alarm.py`, and press `t`. Choosing "Trust all and continue" also works, but it trusts every pending hook.
 
-Once trusted, the message shows under the reply at the end of the first turn of a session (checked on Codex 0.163.0):
+A single notification can include both kinds of alert. For example:
 
 ```
-↳ Hook · 🚨 (ﾟДﾟ;) The skill listing is over budget, so skill descriptions are being cut. Remove skills or plugins you rarely use.
-    ✂ imagegen, openai-docs, skill-installer, … +149
+↳ Hook · 🚨 Missing descriptions: imagegen, openai-docs
+         ⚠️ Descriptions shortened to under 100 characters: skill-installer
 ```
 
 - The message is in Japanese when `LC_ALL` or `LC_MESSAGES` starts with `ja`, or, when neither is set, when macOS's first preferred language (or `LANG` elsewhere) is Japanese. Otherwise it is in English.
-- The Codex desktop app (0.177.4 and 0.178 alphas) has a smaller budget. With about 160 skills it drops every description and lists names only, and the hook flags that too. In the desktop app the message shows as a card above the input box (checked on 0.178.0-alpha.5).
-- When a transcript has no skills section, the hook reads Codex's log (`~/.codex/logs_*.sqlite`) instead and shows only the number of cut skills.
-- The check depends on the shape of the listing on Codex 0.163.0. If a later version changes it, the hook stays quiet.
-- To fix the cause, remove skills you rarely use from `~/.agents/skills` (or the project's `.agents/skills`), or uninstall plugins you rarely use with `codex plugin remove`.
-
-## License
-
-MIT
+- A names-only list also triggers an alert. Check whether you chose to hide descriptions before removing plugins.
+- The hook recognizes the transcript format with `### Skill roots` and `### Available skills`. If the format changes, the hook may miss shortened descriptions.
